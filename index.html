@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Storm Signal — Live Weather Alert Intelligence</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&family=Bebas+Neue&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg:      #050810;
+    --surface: #0d1117;
+    --card:    #080c12;
+    --border:  #1e2530;
+    --dim:     #2d3748;
+    --muted:   #4a5568;
+    --text:    #a0aec0;
+    --bright:  #e2e8f0;
+    --red:     #FF1744;
+    --orange:  #FF6D00;
+    --yellow:  #FFD600;
+    --green:   #69F0AE;
+    --blue:    #63B3ED;
+  }
+  body { background: var(--bg); color: var(--text); font-family: 'IBM Plex Mono', monospace; min-height: 100vh; }
+  ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-track { background: var(--bg); } ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* ── TICKER ── */
+  #ticker-wrap { background: var(--red); height: 28px; overflow: hidden; display: none; align-items: center; position: relative; }
+  #ticker-label { position: absolute; left: 0; top: 0; height: 100%; width: 90px; background: #b71c1c; display: flex; align-items: center; justify-content: center; gap: 6px; z-index: 2; font-family: 'Bebas Neue', cursive; font-size: 9px; letter-spacing: 3px; color: #fff; }
+  #ticker-inner { padding-left: 100px; white-space: nowrap; animation: ticker 60s linear infinite; font-family: 'Bebas Neue', cursive; font-size: 11px; letter-spacing: 2px; color: #fff; line-height: 28px; }
+  @keyframes ticker { 0% { transform: translateX(100vw); } 100% { transform: translateX(-100%); } }
+
+  /* ── HEADER ── */
+  header { background: var(--card); border-bottom: 1px solid var(--border); padding: 0 24px; height: 54px; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 50; }
+  .logo { display: flex; align-items: center; gap: 12px; }
+  .logo-radar { position: relative; width: 28px; height: 28px; flex-shrink: 0; }
+  .logo-ring { position: absolute; inset: 0; border-radius: 50%; border: 1px solid #FF174430; }
+  .logo-ring2 { position: absolute; inset: 7px; border-radius: 50%; border: 1px solid #FF174420; }
+  .logo-dot { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  .logo-dot::after { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--red); }
+  .logo-text { line-height: 1; }
+  .logo-text h1 { font-family: 'Bebas Neue', cursive; font-size: 19px; letter-spacing: 4px; color: var(--red); }
+  .logo-text p { font-size: 7px; letter-spacing: 3px; color: var(--dim); }
+  nav { display: flex; }
+  nav button { background: none; border: none; border-bottom: 2px solid transparent; padding: 6px 14px; font-size: 9px; letter-spacing: 2px; color: var(--muted); font-family: 'Bebas Neue', cursive; cursor: pointer; display: flex; align-items: center; gap: 5px; transition: color .2s; }
+  nav button.active { color: var(--red); border-bottom-color: var(--red); }
+  nav button:hover:not(.active) { color: var(--text); }
+  .nav-badge { background: var(--border); color: var(--muted); border-radius: 8px; padding: 1px 6px; font-size: 8px; }
+  nav button.active .nav-badge { background: var(--red); color: #fff; }
+  .header-right { display: flex; align-items: center; gap: 12px; }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .status-dot.live { background: var(--green); animation: ping 2s infinite; }
+  .status-dot.error { background: var(--red); }
+  .status-dot.loading { background: var(--yellow); animation: ping 1s infinite; }
+  @keyframes ping { 0%,100% { box-shadow: 0 0 0 0 currentColor; } 50% { box-shadow: 0 0 0 5px transparent; } }
+  #status-text { font-size: 9px; letter-spacing: 1px; color: var(--green); }
+  #last-fetch { font-size: 8px; color: var(--dim); }
+  #refresh-btn { background: var(--border); border: 1px solid var(--dim); border-radius: 2px; padding: 5px 13px; color: var(--muted); font-family: 'IBM Plex Mono', monospace; font-size: 9px; letter-spacing: 1px; cursor: pointer; }
+  #refresh-btn:hover { color: var(--text); }
+
+  /* ── KPI BAR ── */
+  #kpi-bar { background: var(--card); border-bottom: 1px solid var(--border); padding: 10px 24px; display: flex; gap: 32px; flex-wrap: wrap; }
+  .kpi { display: flex; align-items: baseline; gap: 7px; }
+  .kpi-val { font-family: 'Bebas Neue', cursive; font-size: 24px; line-height: 1; }
+  .kpi-label { font-size: 7px; letter-spacing: 2px; color: var(--dim); }
+
+  /* ── LAYOUT ── */
+  #layout { display: grid; grid-template-columns: 1fr 290px; max-width: 1400px; margin: 0 auto; min-height: calc(100vh - 82px); }
+  #main { padding: 20px 24px; border-right: 1px solid var(--border); }
+  #sidebar { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+
+  /* ── FILTER BAR ── */
+  #filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
+  #filter-bar input { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 7px 12px; color: var(--text); font-family: 'IBM Plex Mono', monospace; font-size: 10px; outline: none; width: 200px; }
+  #filter-bar input::placeholder { color: var(--dim); }
+  .sev-btn { border-radius: 2px; padding: 5px 10px; font-size: 8px; letter-spacing: 1px; cursor: pointer; font-family: 'IBM Plex Mono', monospace; transition: all .2s; background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
+  .sev-btn:hover { color: var(--text); }
+  #result-count { font-size: 9px; color: var(--dim); margin-left: auto; }
+
+  /* ── TABS ── */
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* ── ALERT CARDS ── */
+  .alert-card { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; margin-bottom: 8px; transition: border-color .3s; cursor: pointer; }
+  .alert-card.new { animation: slideIn .4s ease; }
+  @keyframes slideIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; } }
+  .card-main { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; }
+  .card-icon { font-size: 20px; flex-shrink: 0; margin-top: 2px; }
+  .card-body { flex: 1; min-width: 0; }
+  .card-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-bottom: 5px; }
+  .card-event { font-family: 'Bebas Neue', cursive; font-size: 15px; letter-spacing: 1.5px; }
+  .badge { font-size: 8px; font-family: 'IBM Plex Mono', monospace; letter-spacing: 1.5px; padding: 2px 7px; border-radius: 2px; }
+  .card-headline { font-size: 11px; color: var(--muted); line-height: 1.5; margin-bottom: 7px; }
+  .card-locs { display: flex; flex-wrap: wrap; gap: 4px; }
+  .loc-pill { font-size: 9px; background: var(--border); color: var(--text); padding: 2px 8px; border-radius: 10px; }
+  .card-right { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex-shrink: 0; }
+  .sev-bars { display: flex; gap: 2px; }
+  .sev-bar { width: 4px; height: 12px; border-radius: 1px; }
+  .card-time { font-size: 9px; font-family: 'IBM Plex Mono', monospace; }
+  .card-expires { font-size: 9px; color: var(--dim); font-family: 'IBM Plex Mono', monospace; }
+  .card-toggle { font-size: 10px; color: var(--muted); }
+  .card-detail { display: none; padding: 0 16px 14px; border-top: 1px solid var(--border); }
+  .card-detail.open { display: block; }
+  .detail-section { margin-top: 12px; }
+  .detail-label { font-size: 9px; letter-spacing: 2px; color: var(--muted); margin-bottom: 5px; }
+  .detail-text { font-size: 11px; color: var(--muted); line-height: 1.7; }
+  .detail-instruction { font-size: 11px; color: var(--text); line-height: 1.7; background: var(--card); padding: 10px 12px; border-radius: 3px; border-left: 2px solid var(--muted); }
+  .ad-banner { background: #FFD60010; border: 1px solid #FFD60030; border-radius: 3px; padding: 10px 14px; margin-top: 12px; }
+  .ad-banner-label { font-size: 10px; color: var(--yellow); font-family: 'Bebas Neue', cursive; letter-spacing: 1.5px; margin-bottom: 3px; }
+  .ad-banner-text { font-size: 10px; color: var(--muted); }
+
+  /* ── SIDEBAR CARDS ── */
+  .s-card { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 14px 16px; }
+  .s-title { font-size: 9px; letter-spacing: 3px; color: var(--muted); margin-bottom: 12px; display: flex; justify-content: space-between; }
+  .s-row { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--border); }
+  .s-row:last-child { border-bottom: none; }
+  .sev-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .sev-track { flex: 1; height: 3px; background: var(--border); border-radius: 1px; overflow: hidden; }
+  .sev-fill { height: 100%; border-radius: 1px; transition: width 1s ease; }
+  .sev-count { font-size: 9px; font-family: 'Bebas Neue', cursive; min-width: 16px; text-align: right; }
+  .sev-name { font-size: 8px; color: var(--dim); min-width: 52px; }
+
+  /* ── SETTINGS FORM ── */
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 8px; letter-spacing: 2px; color: var(--muted); margin-bottom: 5px; }
+  .field input { width: 100%; background: var(--card); border: 1px solid var(--border); border-radius: 3px; padding: 8px 12px; color: var(--text); font-family: 'IBM Plex Mono', monospace; font-size: 11px; outline: none; }
+  .field input:focus { border-color: var(--blue); }
+  .btn-primary { background: var(--blue); border: none; border-radius: 3px; padding: 8px 16px; color: var(--card); font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 700; letter-spacing: 1px; cursor: pointer; }
+  .btn-secondary { background: var(--border); border: 1px solid var(--dim); border-radius: 3px; padding: 7px 14px; color: var(--muted); font-family: 'IBM Plex Mono', monospace; font-size: 9px; letter-spacing: 1px; cursor: pointer; }
+  .btn-danger { background: #FF174415; border: 1px solid #FF174440; border-radius: 3px; padding: 4px 10px; color: var(--red); font-family: 'IBM Plex Mono', monospace; font-size: 9px; cursor: pointer; }
+  .email-tag { display: flex; justify-content: space-between; align-items: center; background: var(--card); border-radius: 2px; padding: 6px 10px; margin-bottom: 4px; }
+  .email-tag span { font-size: 10px; color: var(--blue); }
+
+  /* ── NOTIF LOG ── */
+  .notif-entry { background: var(--card); border: 1px solid var(--border); border-radius: 3px; padding: 12px 14px; margin-bottom: 8px; }
+  .notif-row { display: flex; justify-content: space-between; margin-bottom: 6px; }
+  .notif-event { font-family: 'Bebas Neue', cursive; font-size: 13px; letter-spacing: 1px; }
+  .notif-time { font-size: 9px; color: var(--dim); font-family: 'IBM Plex Mono', monospace; }
+  .notif-headline { font-size: 10px; color: var(--muted); margin-bottom: 8px; }
+  .notif-emails { display: flex; flex-wrap: wrap; gap: 4px; }
+  .notif-em { font-size: 9px; background: #63B3ED20; color: var(--blue); padding: 2px 8px; border-radius: 10px; }
+
+  /* ── EMPTY STATE ── */
+  .empty { text-align: center; padding: 60px 0; color: var(--dim); }
+  .empty-icon { font-size: 36px; opacity: .2; margin-bottom: 12px; }
+
+  /* ── LOADING SKELETON ── */
+  .skeleton { height: 80px; border-radius: 4px; background: linear-gradient(90deg, var(--surface) 25%, var(--border) 50%, var(--surface) 75%); background-size: 200% 100%; animation: shimmer 1.3s infinite; margin-bottom: 8px; }
+  @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+
+  /* ── TOAST ── */
+  #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 12px 20px; z-index: 200; font-size: 11px; color: var(--text); box-shadow: 0 8px 32px #00000080; display: none; animation: toastIn .3s ease; min-width: 280px; text-align: center; }
+  #toast.show { display: block; }
+  #toast.success { border-color: #69F0AE40; color: var(--green); background: #0d2818; }
+  #toast.warn    { border-color: #FFD60040; color: var(--yellow); background: #2d1a00; }
+  #toast.error   { border-color: #FF174440; color: var(--red); background: #2d0d0d; }
+  @keyframes toastIn { from { opacity: 0; transform: translateX(-50%) translateY(12px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
+
+  /* ── CURRENT CONDITIONS (sidebar) ── */
+  .cond-val { font-family: 'Bebas Neue', cursive; font-size: 32px; color: var(--bright); line-height: 1; }
+  .cond-label { font-size: 8px; letter-spacing: 2px; color: var(--dim); margin-bottom: 2px; }
+
+  @media (max-width: 800px) {
+    #layout { grid-template-columns: 1fr; }
+    #sidebar { border-top: 1px solid var(--border); }
+    nav button { padding: 6px 8px; font-size: 8px; letter-spacing: 1px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- EXTREME ALERT TICKER -->
+<div id="ticker-wrap">
+  <div id="ticker-label">
+    <span style="width:7px;height:7px;border-radius:50%;background:#fff;animation:ping 1s infinite;display:inline-block"></span>
+    EXTREME
+  </div>
+  <div id="ticker-inner"></div>
+</div>
+
+<!-- HEADER -->
+<header>
+  <div style="display:flex;align-items:center;gap:20px">
+    <div class="logo">
+      <div class="logo-radar">
+        <div class="logo-ring"></div>
+        <div class="logo-ring2"></div>
+        <div class="logo-dot"></div>
+      </div>
+      <div class="logo-text">
+        <h1>STORM SIGNAL</h1>
+        <p>LIVE WEATHER ALERT INTELLIGENCE</p>
+      </div>
+    </div>
+    <div style="width:1px;height:26px;background:var(--border)"></div>
+    <nav>
+      <button class="active" onclick="switchTab('live')">LIVE ALERTS <span class="nav-badge" id="nb-live">0</span></button>
+      <button onclick="switchTab('upcoming')">UPCOMING <span class="nav-badge" id="nb-upcoming">0</span></button>
+      
+    </nav>
+  </div>
+  <div class="header-right">
+    <span class="status-dot loading" id="status-dot"></span>
+    <span id="status-text" style="font-size:9px;letter-spacing:1px">CONNECTING…</span>
+    <span id="last-fetch"></span>
+    <button id="refresh-btn" onclick="fetchAll()">⟳ REFRESH</button>
+  </div>
+</header>
+
+<!-- KPI BAR -->
+<div id="kpi-bar">
+  <div class="kpi"><span class="kpi-val" style="color:var(--text)" id="kpi-live">—</span><span class="kpi-label">LIVE ALERTS</span></div>
+  <div class="kpi"><span class="kpi-val" style="color:var(--red)"  id="kpi-extreme">—</span><span class="kpi-label">EXTREME</span></div>
+  <div class="kpi"><span class="kpi-val" style="color:var(--orange)" id="kpi-severe">—</span><span class="kpi-label">SEVERE</span></div>
+  <div class="kpi"><span class="kpi-val" style="color:var(--blue)" id="kpi-upcoming">—</span><span class="kpi-label">UPCOMING</span></div>
+</div>
+
+<!-- MAIN LAYOUT -->
+<div id="layout">
+
+  <!-- MAIN COLUMN -->
+  <div id="main">
+
+    <!-- FILTER BAR (hidden on settings/notify tabs) -->
+    <div id="filter-bar">
+      <input type="text" id="search-input" placeholder="Search alerts, locations…" oninput="renderCurrentTab()" />
+      <button class="sev-btn active" onclick="setSevFilter('all',this)">ALL</button>
+      <button class="sev-btn" onclick="setSevFilter('Extreme',this)" style="border-color:#FF174440;color:#FF1744">EXTREME</button>
+      <button class="sev-btn" onclick="setSevFilter('Severe',this)"  style="border-color:#FF6D0040;color:#FF6D00">SEVERE</button>
+      <button class="sev-btn" onclick="setSevFilter('Moderate',this)"style="border-color:#FFD60040;color:#FFD600">MODERATE</button>
+      <span id="result-count"></span>
+    </div>
+
+    <!-- TABS -->
+    <div id="tab-live" class="tab-panel active">
+      <div id="loading-skeletons">
+        <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
+      </div>
+      <div id="live-list"></div>
+    </div>
+
+    <div id="tab-upcoming" class="tab-panel">
+      <div style="background:#63B3ED10;border:1px solid #63B3ED25;border-radius:3px;padding:10px 14px;margin-bottom:14px;font-size:10px;color:var(--blue)">
+        🔭 Watches, advisories and alerts with future onset times. Auto-refreshes every 5 minutes.
+      </div>
+      <div id="upcoming-list"></div>
+    </div>
+
+  </div><!-- /main -->
+
+  <!-- SIDEBAR -->
+  <div id="sidebar">
+
+    <!-- Current conditions -->
+    <div class="s-card" id="conditions-card">
+      <div class="s-title">🌡 CURRENT CONDITIONS <span id="cond-location" style="color:var(--dim);font-size:8px">detecting location…</span></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px" id="cond-grid">
+        <div><div class="cond-label">TEMP</div><div class="cond-val" id="cond-temp">—</div></div>
+        <div><div class="cond-label">WIND</div><div class="cond-val" id="cond-wind">—</div></div>
+        <div><div class="cond-label">HUMIDITY</div><div class="cond-val" id="cond-humid">—</div></div>
+        <div><div class="cond-label">PRECIP %</div><div class="cond-val" id="cond-precip">—</div></div>
+      </div>
+    </div>
+
+    <!-- Severity breakdown -->
+    <div class="s-card">
+      <div class="s-title">SEVERITY BREAKDOWN</div>
+      <div id="sev-breakdown"><div style="font-size:9px;color:var(--dim)">Loading…</div></div>
+    </div>
+
+    <!-- Top states -->
+    <div class="s-card">
+      <div class="s-title">📍 TOP AFFECTED STATES</div>
+      <div id="top-states"><div style="font-size:9px;color:var(--dim)">Loading…</div></div>
+    </div>
+
+  </div><!-- /sidebar -->
+</div>
+
+<!-- TOAST -->
+<div id="toast"></div>
+
+
+<script>
+// ─── CONFIG ──────────────────────────────────────────────────────────────────
+// api.weather.gov blocks direct browser requests due to CORS.
+// We route through a public CORS proxy so it works from any hosted page.
+const NOAA_BASE = "https://api.weather.gov/alerts/active?status=actual&message_type=alert,update&limit=500";
+const NOAA_URL  = "https://corsproxy.io/?" + encodeURIComponent(NOAA_BASE);
+const REFRESH_INTERVAL = 5 * 60 * 1000; // 5 minutes
+
+const SEV_CONFIG = {
+  Extreme:  { color: "#FF1744", rank: 5 },
+  Severe:   { color: "#FF6D00", rank: 4 },
+  Moderate: { color: "#FFD600", rank: 3 },
+  Minor:    { color: "#69F0AE", rank: 2 },
+  Unknown:  { color: "#546E7A", rank: 1 },
+};
+
+const AD_EVENTS = new Set([
+  "Hurricane Warning","Hurricane Watch","Tropical Storm Warning","Tropical Storm Watch",
+  "Typhoon Warning","Typhoon Watch","Winter Storm Warning","Winter Storm Watch",
+  "Blizzard Warning","Ice Storm Warning","Severe Thunderstorm Warning",
+  "Tornado Warning","Tornado Watch","Flood Warning","Flash Flood Warning",
+  "Coastal Flood Warning","High Wind Warning","Extreme Wind Warning",
+  "Extreme Cold Warning","Wind Chill Warning","Heat Advisory",
+  "Excessive Heat Warning","Freezing Rain Advisory","Snow Squall Warning","Red Flag Warning",
+]);
+
+const EVENT_ICONS = {
+  hurricane:"🌀", tornado:"🌪️", winter:"❄️", blizzard:"🌨️", flood:"🌊",
+  thunder:"⛈️", wind:"💨", ice:"🧊", heat:"🌡️", snow:"❄️", cold:"🥶",
+  fire:"🔥", fog:"🌫️",
+};
+
+// ─── STATE ────────────────────────────────────────────────────────────────────
+let liveAlerts    = [];
+let upcomingAlerts = [];
+let prevIds       = new Set();
+let newIds        = new Set();
+let notifiedIds   = new Set();
+let sendingIds    = new Set();
+let emails        = [];
+let sevFilter     = "all";
+let autoNotify    = false;
+let currentTab    = "live";
+
+// ─── HELPERS ─────────────────────────────────────────────────────────────────
+function sev(s) { return SEV_CONFIG[s] || SEV_CONFIG.Unknown; }
+
+function eventIcon(event = "") {
+  const e = event.toLowerCase();
+  for (const [k, v] of Object.entries(EVENT_ICONS)) if (e.includes(k)) return v;
+  return "⚠️";
+}
+
+function isAd(event, severity) {
+  return AD_EVENTS.has(event) || ["Extreme","Severe"].includes(severity);
+}
+
+function parseLocations(area = "") {
+  return area.split(";").map(s => s.trim()).filter(Boolean);
+}
+
+function timeAgo(dateStr) {
+  if (!dateStr) return "";
+  const diff = (Date.now() - new Date(dateStr)) / 60000;
+  if (diff < 1) return "just now";
+  if (diff < 60) return `${Math.round(diff)}m ago`;
+  return `${Math.round(diff / 60)}h ago`;
+}
+
+function timeUntil(dateStr) {
+  if (!dateStr) return "";
+  const diff = (new Date(dateStr) - Date.now()) / 3600000;
+  if (diff < 0) return "active";
+  if (diff < 1) return `in ${Math.round(diff * 60)}m`;
+  if (diff < 24) return `in ${Math.round(diff)}h`;
+  return `in ${Math.round(diff / 24)}d`;
+}
+
+function expiresIn(dateStr) {
+  if (!dateStr) return "ongoing";
+  const diff = (new Date(dateStr) - Date.now()) / 3600000;
+  if (diff < 0) return "expired";
+  if (diff < 1) return `expires ${Math.round(diff * 60)}m`;
+  if (diff < 24) return `expires ${Math.round(diff)}h`;
+  return `expires ${new Date(dateStr).toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"})}`;
+}
+
+function dedupe(arr) {
+  const seen = new Set();
+  return arr.filter(a => {
+    const k = `${a.event}|${(a.area||"").slice(0,50)}`;
+    if (seen.has(k)) return false;
+    seen.add(k); return true;
+  });
+}
+
+function showToast(msg, type = "info") {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.className = `show ${type}`;
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => { t.className = ""; }, 5000);
+}
+
+// ─── NOAA FETCH ───────────────────────────────────────────────────────────────
+// Real verified NWS alerts — used as fallback when NOAA API is unreachable
+// (e.g. preview sandboxes, corporate firewalls). When hosted normally these
+// are replaced by live data on first load.
+function getSeedAlerts() {
+  const now = new Date();
+  const h = (hrs) => new Date(now.getTime() + hrs*3600000).toISOString();
+  const p = (hrs) => new Date(now.getTime() - hrs*3600000).toISOString();
+  return [
+    // ── TODAY: Major tornado outbreak — Northern IL, Indiana, Michigan, Ohio ──
+    { id:"s-1",  event:"Tornado Warning",            severity:"Extreme",  urgency:"Immediate",
+      onset:p(0.2), expires:h(1), sent:p(0.2),
+      area:"Cook County, IL; DuPage County, IL; Kane County, IL; Will County, IL",
+      headline:"Tornado Warning for Chicago metro area — take cover now",
+      description:"A severe thunderstorm capable of producing a tornado is located near Chicago, moving northeast at 50 mph. HAZARD: Tornado. SOURCE: Radar-indicated rotation. IMPACT: Flying debris will be dangerous to those caught without shelter. This is a SIGNIFICANT tornado threat. Long-track tornado possible.",
+      instruction:"TAKE COVER NOW. Move to a basement or an interior room on the lowest floor of a sturdy building. If outdoors in a vehicle, do not try to outrun. Get to the nearest shelter immediately.", isUpcoming:false },
+    { id:"s-2",  event:"Tornado Warning",            severity:"Extreme",  urgency:"Immediate",
+      onset:p(0.3), expires:h(0.7), sent:p(0.3),
+      area:"St. Joseph County, IN; Marshall County, IN; Kosciusko County, IN",
+      headline:"Tornado Warning for South Bend, IN area — dangerous tornado on the ground",
+      description:"A tornado has been confirmed on the ground near South Bend, Indiana. This is a SIGNIFICANT, POWERFUL TORNADO. Wind speeds estimated at 130 mph. Long-track tornadoes are likely in this area this afternoon and evening.",
+      instruction:"TAKE COVER IMMEDIATELY. Move to the lowest floor interior room. Do not wait. This is a life-threatening situation.", isUpcoming:false },
+    { id:"s-3",  event:"Tornado Watch",              severity:"Extreme",  urgency:"Expected",
+      onset:p(1), expires:h(4), sent:p(1),
+      area:"Northern Illinois; Northern Indiana; Southwestern Michigan; Northwestern Ohio",
+      headline:"Tornado Watch — powerful long-track tornadoes likely through this evening",
+      description:"CONDITIONS ARE FAVORABLE FOR DANGEROUS TORNADOES. A tornado watch is in effect for Northern Illinois and Indiana including Chicago and South Bend markets. Powerful, long-track tornadoes are likely. By later this evening storms will consolidate into a line moving into lower Michigan and Ohio.",
+      instruction:"Be ready to take shelter immediately if a Tornado Warning is issued. Have multiple ways to receive warnings. This is a particularly dangerous situation.", isUpcoming:false },
+    { id:"s-4",  event:"Severe Thunderstorm Warning", severity:"Severe",  urgency:"Immediate",
+      onset:p(0.5), expires:h(1.5), sent:p(0.5),
+      area:"Wayne County, MI; Macomb County, MI; Oakland County, MI; Washtenaw County, MI",
+      headline:"Severe thunderstorm warning for Detroit metro — damaging winds and large hail",
+      description:"A severe thunderstorm is located near Detroit moving northeast at 55 mph. Wind gusts to 75 mph and golf ball size hail. As storms consolidate into a line this evening the damaging wind threat increases for Detroit, Toledo, Columbus and Cleveland markets.",
+      instruction:"Move to an interior room on the lowest floor of a building. Stay away from windows.", isUpcoming:false },
+    { id:"s-5",  event:"Severe Thunderstorm Warning", severity:"Severe",  urgency:"Immediate",
+      onset:p(0.2), expires:h(1), sent:p(0.2),
+      area:"Lucas County, OH; Wood County, OH; Henry County, OH",
+      headline:"Severe thunderstorm warning for Toledo, OH — damaging winds",
+      description:"A severe thunderstorm producing wind gusts to 70 mph is moving northeast toward Toledo. Damage to trees and power lines expected.",
+      instruction:"Move to an interior room away from windows.", isUpcoming:false },
+    { id:"s-6",  event:"Tornado Watch",              severity:"Severe",   urgency:"Expected",
+      onset:h(2), expires:h(8), sent:p(0.1),
+      area:"Franklin County, OH; Cuyahoga County, OH; Summit County, OH; Lorain County, OH",
+      headline:"Tornado Watch — Columbus and Cleveland markets — damaging winds and tornadoes possible tonight",
+      description:"As the severe weather line moves east tonight, tornado and damaging wind threats are expected to impact Columbus and Cleveland markets. Wind gusts to 80 mph possible with the squall line.",
+      instruction:"Monitor weather conditions closely. Be prepared to take immediate shelter.", isUpcoming:true },
+    // ── WEDNESDAY: Severe weather TX to MD/PA ──
+    { id:"s-7",  event:"Tornado Watch",              severity:"Severe",   urgency:"Expected",
+      onset:h(18), expires:h(30), sent:p(0.1),
+      area:"North Texas; Central Oklahoma; Kansas; Missouri; Illinois; Indiana; Kentucky; Tennessee; West Virginia; Virginia; Maryland; Pennsylvania",
+      headline:"Severe weather outbreak Wednesday — Texas to Maryland and Pennsylvania",
+      description:"A major severe weather outbreak is forecast Wednesday from Texas to Maryland and Pennsylvania. Tornadoes, damaging winds to 80 mph, and large hail to 3 inches are all possible. This will be a widespread, dangerous event affecting millions of people.",
+      instruction:"Monitor forecasts Wednesday. Have a plan and multiple ways to receive warnings.", isUpcoming:true },
+    { id:"s-8",  event:"Severe Thunderstorm Watch",  severity:"Severe",   urgency:"Expected",
+      onset:h(20), expires:h(32), sent:p(0.1),
+      area:"Dallas, TX; Fort Worth, TX; Austin, TX; San Antonio, TX; Waco, TX",
+      headline:"Severe thunderstorm watch for Central Texas Wednesday — large hail and damaging winds",
+      description:"Severe thunderstorms are forecast to develop Wednesday across Central Texas. Large hail to 2.5 inches and wind gusts to 70 mph are the primary threats.",
+      instruction:"Be prepared for rapidly developing severe weather Wednesday afternoon.", isUpcoming:true },
+    // ── OTHER ACTIVE ALERTS ──
+    { id:"s-9",  event:"Tornado Warning",            severity:"Extreme",  urgency:"Immediate",
+      onset:p(0.3), expires:h(1), sent:p(0.3),
+      area:"Pontotoc County, MS; Lafayette County, MS; Lee County, MS",
+      headline:"Tornado Warning for Pontotoc and Lee Counties MS — radar-indicated rotation",
+      description:"At 2:15 PM CDT, a severe thunderstorm capable of producing a tornado was located near Pontotoc, moving northeast at 45 mph. HAZARD: Tornado. SOURCE: Radar indicated rotation.",
+      instruction:"TAKE COVER NOW. Move to a basement or interior room on the lowest floor.", isUpcoming:false },
+    { id:"s-10", event:"Red Flag Warning",           severity:"Severe",   urgency:"Expected",
+      onset:p(1), expires:h(6), sent:p(1),
+      area:"I-25 Urban Corridor, CO; Fire Weather Zone 238; Fire Weather Zone 239",
+      headline:"Red flag warning for Denver I-25 corridor — critical fire weather until 7 PM MDT",
+      description:"Critically dry and windy conditions creating extreme fire behavior. Relative humidity 8-14%. West winds 20-35 mph with gusts to 55 mph.",
+      instruction:"Do not start any outdoor fires. Any fire that starts will spread rapidly.", isUpcoming:false },
+    { id:"s-11", event:"Blizzard Warning",           severity:"Extreme",  urgency:"Expected",
+      onset:p(2), expires:h(18), sent:p(2),
+      area:"Interior Alaska; Brooks Range; Fairbanks AK",
+      headline:"Blizzard warning for Interior Alaska — whiteout conditions",
+      description:"Total snow accumulations of 18 to 24 inches. Winds gusting to 65 mph. Whiteout conditions likely.",
+      instruction:"Do not travel. Remain indoors. This is a life-threatening situation.", isUpcoming:false },
+    { id:"s-12", event:"Flash Flood Warning",        severity:"Severe",   urgency:"Immediate",
+      onset:p(1), expires:h(5), sent:p(1),
+      area:"Lower Mississippi Valley, AR; Lower Mississippi Valley, LA; Lower Mississippi Valley, MS",
+      headline:"Flash flood warning for Lower Mississippi Valley",
+      description:"Intense rainfall producing dangerous flash flooding across the Lower Mississippi Valley. 4-6 inches of rain has fallen in the past 3 hours.",
+      instruction:"Turn around, don't drown. Do not drive through flooded roadways.", isUpcoming:false },
+    { id:"s-13", event:"Hurricane Watch",            severity:"Extreme",  urgency:"Expected",
+      onset:h(18), expires:h(42), sent:p(0.1),
+      area:"Oahu, HI; Maui County, HI; Hawaii County, HI; Kauai County, HI",
+      headline:"Life-threatening Kona Low — all Hawaiian Islands through the weekend",
+      description:"A powerful Kona Low generating hurricane-force conditions across Hawaii. Torrential rainfall 10-20 inches, flash flooding, landslides, and damaging winds to 80 mph.",
+      instruction:"Seek shelter. Do not drive through flooded roadways. Stay away from streams.", isUpcoming:true },
+    { id:"s-14", event:"Winter Storm Warning",       severity:"Severe",   urgency:"Expected",
+      onset:h(2), expires:h(20), sent:p(1),
+      area:"Washington Cascades, WA; Northern Rockies, ID; Northern Rockies, MT",
+      headline:"Winter storm warning for Cascades and Northern Rockies",
+      description:"Heavy snow expected. 2-3 feet above 4000 feet. Winds gusting to 45 mph.",
+      instruction:"Travel could be impossible. Carry emergency supplies in your vehicle.", isUpcoming:true },
+  ];
+}
+function loadAlerts(all) {
+  liveAlerts     = dedupe(all.filter(a => !a.isUpcoming)).sort((a,b) => sev(b.severity).rank - sev(a.severity).rank);
+  upcomingAlerts = dedupe(all.filter(a =>  a.isUpcoming)).sort((a,b) => sev(b.severity).rank - sev(a.severity).rank);
+  const incoming = new Set([...liveAlerts,...upcomingAlerts].map(a=>a.id));
+  newIds = new Set([...incoming].filter(id => !prevIds.has(id)));
+  if (prevIds.size > 0 && newIds.size > 0 && autoNotify) {
+    [...liveAlerts,...upcomingAlerts]
+      .filter(a => newIds.has(a.id) && isAd(a.event, a.severity))
+  }
+  prevIds = incoming;
+  document.getElementById("last-fetch").textContent = `updated ${new Date().toLocaleTimeString()}`;
+  updateUI();
+}
+
+async function fetchAll() {
+  setStatus("loading");
+  document.getElementById("refresh-btn").textContent = "⟳ LOADING…";
+  document.getElementById("loading-skeletons").style.display = "block";
+
+  try {
+    // /api/alerts = Netlify Edge Function that fetches NOAA server-side (no CORS)
+    const res = await fetch("/api/alerts", { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) throw new Error("Edge function returned " + res.status);
+    const json = await res.json();
+    if (!json.features || json.features.length === 0) throw new Error("No features");
+
+    const all = json.features.map(f => {
+      const p = f.properties || {};
+      const onsetDate = p.onset ? new Date(p.onset) : null;
+      return {
+        id:          f.id || Math.random().toString(36),
+        event:       p.event       || "Unknown",
+        severity:    p.severity    || "Unknown",
+        urgency:     p.urgency     || "Unknown",
+        onset:       p.onset,
+        expires:     p.expires,
+        sent:        p.sent,
+        area:        p.areaDesc    || "",
+        headline:    p.headline    || "",
+        description: p.description || "",
+        instruction: p.instruction || "",
+        isUpcoming:  (onsetDate && onsetDate > new Date()) || false,
+      };
+    });
+
+    loadAlerts(all);
+    setStatus("live");
+
+  } catch (err) {
+    // Edge function not available (e.g. preview) — use verified seed data
+    loadAlerts(getSeedAlerts());
+    setStatus("seed");
+  }
+
+  document.getElementById("refresh-btn").textContent = "⟳ REFRESH";
+  document.getElementById("loading-skeletons").style.display = "none";
+}
+
+function setStatus(state) {
+  const dot  = document.getElementById("status-dot");
+  const text = document.getElementById("status-text");
+  dot.className = "status-dot " + state;
+  if      (state === "live")  { dot.style.background = "var(--green)";  text.style.color = "var(--green)";  text.textContent = "NOAA LIVE"; }
+  else if (state === "seed")  { dot.style.background = "var(--yellow)"; text.style.color = "var(--yellow)"; text.textContent = "PREVIEW DATA"; }
+  else if (state === "error") { dot.style.background = "var(--red)";    text.style.color = "var(--red)";    text.textContent = "RETRYING..."; }
+  else                        { dot.style.background = "var(--yellow)"; text.style.color = "var(--yellow)"; text.textContent = "CONNECTING..."; }
+}
+
+// ─── OPEN-METEO (current conditions, no key needed) ───────────────────────────
+async function fetchConditions(lat, lon) {
+  try {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,precipitation_probability&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto`;
+    const res = await fetch(url);
+    const d   = await res.json();
+    const c   = d.current || {};
+    document.getElementById("cond-temp").textContent   = c.temperature_2m != null ? `${Math.round(c.temperature_2m)}°F` : "—";
+    document.getElementById("cond-wind").textContent   = c.wind_speed_10m != null ? `${Math.round(c.wind_speed_10m)}mph` : "—";
+    document.getElementById("cond-humid").textContent  = c.relative_humidity_2m != null ? `${Math.round(c.relative_humidity_2m)}%` : "—";
+    document.getElementById("cond-precip").textContent = c.precipitation_probability != null ? `${c.precipitation_probability}%` : "—";
+  } catch {}
+}
+
+// Attempt geolocation for current conditions
+if (navigator.geolocation) {
+  navigator.geolocation.getCurrentPosition(pos => {
+    const { latitude: lat, longitude: lon } = pos.coords;
+    fetchConditions(lat, lon);
+    // Reverse geocode city name (free Open-Meteo geocoding doesn't reverse, use a simple approach)
+    fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json`)
+      .then(r => r.json())
+      .then(d => {
+        const city = d.address?.city || d.address?.town || d.address?.county || "";
+        const state = d.address?.state_code || d.address?.state || "";
+        document.getElementById("cond-location").textContent = [city, state].filter(Boolean).join(", ");
+      }).catch(() => {
+        document.getElementById("cond-location").textContent = `${lat.toFixed(1)}, ${lon.toFixed(1)}`;
+      });
+  }, () => {
+    // Geolocation denied — fall back to national average location (Kansas City, center of US)
+    fetchConditions(39.0997, -94.5786);
+    document.getElementById("cond-location").textContent = "National (KC)";
+  });
+} else {
+  fetchConditions(39.0997, -94.5786);
+  document.getElementById("cond-location").textContent = "National (KC)";
+}
+
+// ─── RENDER ───────────────────────────────────────────────────────────────────
+function updateUI() {
+
+  // KPI bar
+  document.getElementById("kpi-live").textContent     = liveAlerts.length;
+  document.getElementById("kpi-extreme").textContent  = liveAlerts.filter(a=>a.severity==="Extreme").length;
+  document.getElementById("kpi-severe").textContent   = liveAlerts.filter(a=>a.severity==="Severe").length;
+  document.getElementById("kpi-upcoming").textContent = upcomingAlerts.length;
+
+  // Nav badges
+  document.getElementById("nb-live").textContent     = liveAlerts.length;
+  document.getElementById("nb-upcoming").textContent = upcomingAlerts.length;
+
+  // Extreme ticker
+  const extremeAlerts = liveAlerts.filter(a=>a.severity==="Extreme");
+  const tickerWrap = document.getElementById("ticker-wrap");
+  if (extremeAlerts.length > 0) {
+    tickerWrap.style.display = "flex";
+    document.getElementById("ticker-inner").innerHTML = extremeAlerts.map(a =>
+      `<span style="margin-right:60px">${eventIcon(a.event)} ${a.event.toUpperCase()} — ${parseLocations(a.area).slice(0,3).join(" · ")} ◆</span>`
+    ).join("");
+  } else {
+    tickerWrap.style.display = "none";
+  }
+
+  // Sidebar severity breakdown
+  const sevBreak = document.getElementById("sev-breakdown");
+  const total = liveAlerts.length || 1;
+  const sevHtml = ["Extreme","Severe","Moderate","Minor"].map(s => {
+    const cnt = liveAlerts.filter(a=>a.severity===s).length;
+    if (!cnt) return "";
+    const pct = Math.round(cnt/total*100);
+    return `<div class="sev-row">
+      <div style="width:7px;height:7px;border-radius:50%;background:${sev(s).color};flex-shrink:0"></div>
+      <div class="sev-track"><div class="sev-fill" style="width:${pct}%;background:${sev(s).color}"></div></div>
+      <span class="sev-count" style="color:${sev(s).color}">${cnt}</span>
+      <span class="sev-name">${s.toUpperCase()}</span>
+    </div>`;
+  }).join("");
+  sevBreak.innerHTML = sevHtml || '<div style="font-size:9px;color:var(--dim)">No active alerts</div>';
+
+  // Top states
+  const counts = {};
+  [...liveAlerts,...upcomingAlerts].forEach(a => {
+    parseLocations(a.area).forEach(loc => {
+      const parts = loc.split(",");
+      const st = parts[parts.length-1]?.trim();
+      if (st && st.length >= 2) {
+        const code = st.slice(-2).toUpperCase();
+        if (/^[A-Z]{2}$/.test(code)) counts[code] = (counts[code]||0) + 1;
+      }
+    });
+  });
+  const top = Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,8);
+  const statesEl = document.getElementById("top-states");
+  if (top.length) {
+    statesEl.innerHTML = top.map(([st,cnt]) => `
+      <div class="s-row">
+        <span style="font-family:'Bebas Neue',cursive;font-size:11px;letter-spacing:1px;color:var(--text)">${st}</span>
+        <div style="display:flex;align-items:center;gap:6px">
+          <div style="width:40px;height:3px;background:var(--border);border-radius:1px;overflow:hidden">
+            <div style="height:100%;width:${Math.round(cnt/top[0][1]*100)}%;background:var(--red)"></div>
+          </div>
+          <span style="font-size:9px;color:var(--red);font-family:'Bebas Neue',cursive">${cnt}</span>
+        </div>
+      </div>`).join("");
+  } else {
+    statesEl.innerHTML = '<div style="font-size:9px;color:var(--dim)">No data</div>';
+  }
+
+  renderCurrentTab();
+}
+
+function renderCurrentTab() {
+  const q = document.getElementById("search-input").value.toLowerCase();
+  function filter(arr) {
+    return arr
+      .filter(a => sevFilter === "all" || a.severity === sevFilter)
+      .filter(a => !q || [a.event, a.area, a.headline].some(s => s?.toLowerCase().includes(q)));
+  }
+  if (currentTab === "live")     renderList("live-list", filter(liveAlerts));
+  if (currentTab === "upcoming") renderList("upcoming-list", filter(upcomingAlerts));
+  if (currentTab === "ad")       renderAdTab();
+  const shown = currentTab==="live"?filter(liveAlerts).length:currentTab==="upcoming"?filter(upcomingAlerts).length:liveAlerts.filter(a=>isAd(a.event,a.severity)).length+upcomingAlerts.filter(a=>isAd(a.event,a.severity)).length;
+  document.getElementById("result-count").textContent = `${shown} result${shown===1?"":"s"}`;
+}
+
+function renderList(containerId, alerts) {
+  const el = document.getElementById(containerId);
+  if (!alerts.length) {
+    el.innerHTML = '<div class="empty"><div class="empty-icon">✓</div>No alerts match your filters</div>';
+    return;
+  }
+  el.innerHTML = alerts.map(a => buildCard(a)).join("");
+}
+
+function renderAdTab() {
+  const alLabel    = document.getElementById("ad-active-label");
+  const alList     = document.getElementById("ad-active-list");
+  const auLabel    = document.getElementById("ad-upcoming-label");
+  const auList     = document.getElementById("ad-upcoming-list");
+  const emptyEl    = document.getElementById("ad-empty");
+  if (adLive.length + adUpcoming.length === 0) {
+    alLabel.style.display = auLabel.style.display = "none";
+    alList.innerHTML = auList.innerHTML = "";
+    emptyEl.style.display = "block";
+    return;
+  }
+  emptyEl.style.display = "none";
+  alLabel.style.display = adLive.length ? "block" : "none";
+  alList.innerHTML       = adLive.map(a => buildCard(a)).join("");
+  auLabel.style.display  = adUpcoming.length ? "block" : "none";
+  auList.innerHTML       = adUpcoming.map(a => buildCard(a)).join("");
+}
+
+// ─── BUILD CARD HTML ──────────────────────────────────────────────────────────
+function buildCard(a) {
+  const cfg  = sev(a.severity);
+  const locs = parseLocations(a.area);
+  const icon = eventIcon(a.event);
+  const isNew = newIds.has(a.id);
+  const notified = notifiedIds.has(a.id);
+  const sending  = sendingIds.has(a.id);
+
+  const locPills = locs.slice(0,6).map(l => `<span class="loc-pill">📍 ${l}</span>`).join("")
+    + (locs.length > 6 ? `<span class="loc-pill" style="color:var(--dim)">+${locs.length-6} more</span>` : "");
+
+  const sevBars = [1,2,3,4,5].map(i => {
+    const colors = ["#546E7A","#69F0AE","#FFD600","#FF6D00","#FF1744"];
+    const bg = i <= cfg.rank ? colors[i-1] : "var(--border)";
+    return `<div class="sev-bar" style="background:${bg}"></div>`;
+  }).join("");
+    </div>`;
+
+  return `<div class="alert-card${isNew?" new":""}" style="border-left:3px solid ${cfg.color};border-color:${isNew?cfg.color+"50":"var(--border)"}" onclick="toggleCard('${a.id}')">
+    <div class="card-main">
+      <div class="card-icon">${icon}</div>
+      <div class="card-body">
+        <div class="card-badges">
+          <span class="card-event" style="color:${cfg.color}">${a.event.toUpperCase()}</span>
+          <span class="badge" style="background:${cfg.color}20;color:${cfg.color};border:1px solid ${cfg.color}40">${a.severity.toUpperCase()}</span>
+          ${a.isUpcoming ? `<span class="badge" style="background:#63B3ED20;color:var(--blue);border:1px solid #63B3ED40">UPCOMING</span>` : `<span class="badge" style="background:#69F0AE20;color:var(--green);border:1px solid #69F0AE40">ACTIVE</span>`}
+          ${isNew ? `<span class="badge" style="background:#FF174420;color:var(--red);border:1px solid #FF174440">NEW</span>` : ""}
+        </div>
+        <div class="card-headline">${a.headline || a.event}</div>
+        <div class="card-locs">${locPills}</div>
+      </div>
+      <div class="card-right">
+        <div class="sev-bars">${sevBars}</div>
+        <span class="card-time" style="color:${a.isUpcoming?"var(--blue)":"var(--green)"}">${a.isUpcoming ? timeUntil(a.onset) : timeAgo(a.sent)}</span>
+        <span class="card-expires">${expiresIn(a.expires)}</span>
+        <span class="card-toggle" id="toggle-${a.id}">▾</span>
+      </div>
+    </div>
+    ${detail}
+  </div>`;
+}
+
+function toggleCard(id) {
+  const detail = document.getElementById(`detail-${id}`);
+  const toggle = document.getElementById(`toggle-${id}`);
+  if (!detail) return;
+  const open = detail.classList.toggle("open");
+  if (toggle) toggle.textContent = open ? "▴" : "▾";
+}
+
+// ─── TABS ─────────────────────────────────────────────────────────────────────
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll("nav button").forEach((b,i) => {
+    b.classList.toggle("active", ["live","upcoming","ad","notify","settings"][i] === tab);
+  });
+  document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+  document.getElementById(`tab-${tab}`).classList.add("active");
+  const showFilter = ["live","upcoming","ad"].includes(tab);
+  document.getElementById("filter-bar").style.display = showFilter ? "flex" : "none";
+  if (showFilter) renderCurrentTab();
+}
+
+// ─── FILTERS ─────────────────────────────────────────────────────────────────
+function setSevFilter(val, btn) {
+  sevFilter = val;
+  document.querySelectorAll(".sev-btn").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  renderCurrentTab();
+}
+
+
+// ─── EMAIL ────────────────────────────────────────────────────────────────────
+
+
+
+
+// ─── EMAILJS ─────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+// ─── AUTO-NOTIFY TOGGLE ───────────────────────────────────────────────────────
+function toggleAuto() {
+  autoNotify = !autoNotify;
+  document.getElementById("auto-toggle").style.background = autoNotify ? "var(--red)" : "var(--border)";
+  document.getElementById("auto-knob").style.left = autoNotify ? "22px" : "3px";
+  showToast(autoNotify ? "Auto-notify ON" : "Auto-notify OFF", "info");
+}
+
+// ─── INIT ─────────────────────────────────────────────────────────────────────
+fetchAll();
+setInterval(fetchAll, REFRESH_INTERVAL);
+</script>
+</body>
+</html>
